@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "Student": {
+      "title": "Student",
+      "description": "Boarding-house student profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mobileNumber": { "type": "string", "minLength": 10, "maxLength": 20, "pattern": "^(\\+639|09)[0-9]{9}$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "mobileNumber", "email", "createdAt", "updatedAt"]
+    },
+    "NudgeSetting": {
+      "title": "NudgeSetting",
+      "description": "Student preferences for low-balance and weekend SMS reminders.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "thresholdDays": { "type": "integer" },
+        "smsEnabled": { "type": "boolean" },
+        "weekendReminderEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "thresholdDays", "smsEnabled", "weekendReminderEnabled", "createdAt", "updatedAt"]
+    },
+    "AllowancePeriod": {
+      "title": "AllowancePeriod",
+      "description": "A weekly allowance (padala) period with server-computed balance and status.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "startingAmountCentavos": { "type": "integer" },
+        "startDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "nextPadalaDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "status": { "type": "string", "enum": ["Active", "LowBalance", "Depleted", "Closed"] },
+        "totalSpentCentavos": { "type": "integer" },
+        "remainingCentavos": { "type": "integer" },
+        "daysCovered": { "type": "integer" },
+        "lowBalanceNudgeSentAt": { "type": "string", "maxLength": 40 },
+        "closedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "startingAmountCentavos", "startDate", "nextPadalaDate", "status", "totalSpentCentavos", "remainingCentavos", "daysCovered", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "A student expense within an allowance period.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountCentavos": { "type": "integer" },
+        "category": { "type": "string", "enum": ["Food", "Transport", "School Requirement", "Social", "Emergency", "Other"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "isBiglaangGastos": { "type": "boolean" },
+        "expenseDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "periodId", "amountCentavos", "category", "note", "isBiglaangGastos", "expenseDate", "createdAt", "updatedAt"]
+    },
+    "ParentGuardian": {
+      "title": "ParentGuardian",
+      "description": "Parent or guardian contact created by a student (no account).",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "relationship": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "name", "relationship", "createdAt", "updatedAt"]
+    },
+    "ParentLink": {
+      "title": "ParentLink",
+      "description": "Revocable consent link between a student and parent/guardian.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "consentStatus": { "type": "string", "enum": ["Pending", "Granted", "Revoked"] },
+        "detailLevel": { "type": "string", "enum": ["TotalsOnly", "FullTransactions"] },
+        "inviteTokenHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "parentResponse": { "type": "string", "enum": ["Waiting", "Accepted", "Declined"] },
+        "consentedAt": { "type": "string", "maxLength": 40 },
+        "revokedAt": { "type": "string", "maxLength": 40 },
+        "acceptedAt": { "type": "string", "maxLength": 40 },
+        "declinedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "parentId", "consentStatus", "detailLevel", "inviteTokenHash", "parentResponse", "createdAt", "updatedAt"]
+    },
+    "WeeklySummary": {
+      "title": "WeeklySummary",
+      "description": "Weekly summary snapshot generated when consent is granted and parent accepted.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "periodId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekStart": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "totalSpentCentavos": { "type": "integer" },
+        "unexpectedTotalCentavos": { "type": "integer" },
+        "detailLevel": { "type": "string", "enum": ["TotalsOnly", "FullTransactions"] },
+        "deliveryStatus": { "type": "string", "enum": ["Queued", "Sent", "Failed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "periodId", "weekStart", "totalSpentCentavos", "unexpectedTotalCentavos", "detailLevel", "deliveryStatus", "createdAt", "updatedAt"]
+    },
+    "SmsOutboxMessage": {
+      "title": "SmsOutboxMessage",
+      "description": "Logged SMS message from the SMSPort mock outbox.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientMobile": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "type": { "type": "string", "enum": ["LowBalance", "WeekendReminder"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 320 },
+        "deliveryStatus": { "type": "string", "enum": ["Logged", "Sent", "Failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "recipientMobile", "type", "message", "deliveryStatus", "createdAt"]
+    },
+    "ParentInviteView": {
+      "title": "ParentInviteView",
+      "description": "Token-hash-keyed read-only projection for parent/guardian invite and summary view.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentFirstName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "parentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "relationship": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "consentStatus": { "type": "string", "enum": ["Pending", "Granted", "Revoked"] },
+        "detailLevel": { "type": "string", "enum": ["TotalsOnly", "FullTransactions"] },
+        "parentResponse": { "type": "string", "enum": ["Waiting", "Accepted", "Declined"] },
+        "weekStart": { "type": "string", "maxLength": 10 },
+        "periodLabel": { "type": "string", "maxLength": 80 },
+        "totalSpentCentavos": { "type": "integer" },
+        "unexpectedTotalCentavos": { "type": "integer" },
+        "remainingCentavos": { "type": "integer" },
+        "daysLeft": { "type": "integer" },
+        "periodStatus": { "type": "string", "enum": ["Active", "LowBalance", "Depleted", "Closed"] },
+        "transactions": { "type": "array" },
+        "respondedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "linkId", "studentFirstName", "parentName", "relationship", "consentStatus", "detailLevel", "parentResponse", "weekStart", "periodLabel", "totalSpentCentavos", "unexpectedTotalCentavos", "remainingCentavos", "daysLeft", "periodStatus", "transactions", "createdAt", "updatedAt"]
+    },
+    "PilotMetric": {
+      "title": "PilotMetric",
+      "description": "Anonymous per-student aggregate counters for admin pilot metrics.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "loggedDates": { "type": "array" },
+        "weekdayLogsCount": { "type": "integer" },
+        "weekendLogsCount": { "type": "integer" },
+        "activeWeekKeys": { "type": "array" },
+        "hasNudgeSet": { "type": "boolean" },
+        "consentStatus": { "type": "string", "enum": ["None", "Pending", "Granted", "Revoked"] },
+        "detailLevel": { "type": "string", "enum": ["TotalsOnly", "FullTransactions"] },
+        "parentAccepted": { "type": "boolean" },
+        "twoWeekSummaryReceived": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "loggedDates", "weekdayLogsCount", "weekendLogsCount", "activeWeekKeys", "hasNudgeSet", "consentStatus", "detailLevel", "parentAccepted", "twoWeekSummaryReceived", "updatedAt"]
+    },
+    "AuthenticatorConfig": {
+      "title": "AuthenticatorConfig",
+      "description": "TOTP Authenticator app configuration owned by a student.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "secretBase32": { "type": "string", "minLength": 16, "maxLength": 64, "pattern": "^[A-Z2-7]+=*$" },
+        "enabled": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "secretBase32", "enabled", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/students/{uid}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Private student profile documents keyed by Firebase Auth UID."
+    },
+    "/nudgeSettings/{uid}": {
+      "schema": { "$ref": "#/entities/NudgeSetting" },
+      "description": "Student low-balance and weekend reminder preferences keyed by UID."
+    },
+    "/allowancePeriods/{periodId}": {
+      "schema": { "$ref": "#/entities/AllowancePeriod" },
+      "description": "Weekly allowance periods owned by a student."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Expenses belonging to an open allowance period."
+    },
+    "/parentGuardians/{parentId}": {
+      "schema": { "$ref": "#/entities/ParentGuardian" },
+      "description": "Parent or guardian records created by a student."
+    },
+    "/parentLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/ParentLink" },
+      "description": "Consent links between students and parents with hashed invite tokens."
+    },
+    "/weeklySummaries/{summaryId}": {
+      "schema": { "$ref": "#/entities/WeeklySummary" },
+      "description": "Weekly summary records generated for consented parent links."
+    },
+    "/smsOutbox/{msgId}": {
+      "schema": { "$ref": "#/entities/SmsOutboxMessage" },
+      "description": "Test outbox logs produced by SMSPort."
+    },
+    "/parentInvites/{tokenHash}": {
+      "schema": { "$ref": "#/entities/ParentInviteView" },
+      "description": "Token-hash-keyed read-only invite and summary projections for parents."
+    },
+    "/pilotMetrics/{uid}": {
+      "schema": { "$ref": "#/entities/PilotMetric" },
+      "description": "Anonymous pilot counters per student readable only by admin."
+    },
+    "/authenticators/{uid}": {
+      "schema": { "$ref": "#/entities/AuthenticatorConfig" },
+      "description": "Private TOTP Authenticator 2FA secret and status keyed by UID."
+    }
+  }
+}
