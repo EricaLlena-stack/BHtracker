@@ -1,0 +1,6 @@
+{
+  "name": "Allowance Tracker",
+  "description": "Know how many days your baon has left before a biglaang gastos eats it. Mobile-first weekly allowance and expense tracker for boarding-house students.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

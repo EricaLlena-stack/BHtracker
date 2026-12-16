@@ -1,0 +1,401 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSha256(id) {
+      return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'edgarllena58@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidStudent(data) {
+      return data.keys().hasAll(['uid', 'name', 'mobileNumber', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'mobileNumber', 'email', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.mobileNumber is string && data.mobileNumber.size() >= 10 && data.mobileNumber.size() <= 20 &&
+        data.mobileNumber.matches('^(\\+639|09)[0-9]{9}$') &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNudgeSetting(data) {
+      return data.keys().hasAll(['studentId', 'thresholdDays', 'smsEnabled', 'weekendReminderEnabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'thresholdDays', 'smsEnabled', 'weekendReminderEnabled', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.thresholdDays is int && data.thresholdDays >= 1 && data.thresholdDays <= 14 &&
+        data.smsEnabled is bool &&
+        data.weekendReminderEnabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAllowancePeriod(data) {
+      return data.keys().hasAll(['studentId', 'startingAmountCentavos', 'startDate', 'nextPadalaDate', 'status', 'totalSpentCentavos', 'remainingCentavos', 'daysCovered', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'startingAmountCentavos', 'startDate', 'nextPadalaDate', 'status', 'totalSpentCentavos', 'remainingCentavos', 'daysCovered', 'lowBalanceNudgeSentAt', 'closedAt', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.startingAmountCentavos is int && data.startingAmountCentavos > 0 && data.startingAmountCentavos <= 100000000 &&
+        isValidDateStr(data.startDate) &&
+        isValidDateStr(data.nextPadalaDate) &&
+        data.status in ['Active', 'LowBalance', 'Depleted', 'Closed'] &&
+        data.totalSpentCentavos is int && data.totalSpentCentavos >= 0 && data.totalSpentCentavos <= 200000000 &&
+        data.remainingCentavos is int && data.remainingCentavos >= 0 && data.remainingCentavos <= 100000000 &&
+        data.daysCovered is int && data.daysCovered >= 0 && data.daysCovered <= 365 &&
+        (!('lowBalanceNudgeSentAt' in data) || (data.lowBalanceNudgeSentAt is string && data.lowBalanceNudgeSentAt.size() <= 40)) &&
+        (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['studentId', 'periodId', 'amountCentavos', 'category', 'note', 'isBiglaangGastos', 'expenseDate', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'periodId', 'amountCentavos', 'category', 'note', 'isBiglaangGastos', 'expenseDate', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        isValidId(data.periodId) &&
+        data.amountCentavos is int && data.amountCentavos > 0 && data.amountCentavos <= 100000000 &&
+        data.category in ['Food', 'Transport', 'School Requirement', 'Social', 'Emergency', 'Other'] &&
+        data.note is string && data.note.size() <= 200 &&
+        data.isBiglaangGastos is bool &&
+        isValidDateStr(data.expenseDate) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParentGuardian(data) {
+      return data.keys().hasAll(['studentId', 'name', 'relationship', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'name', 'relationship', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidParentLink(data) {
+      return data.keys().hasAll(['studentId', 'parentId', 'consentStatus', 'detailLevel', 'inviteTokenHash', 'parentResponse', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'parentId', 'consentStatus', 'detailLevel', 'inviteTokenHash', 'parentResponse', 'consentedAt', 'revokedAt', 'acceptedAt', 'declinedAt', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        isValidId(data.parentId) &&
+        data.consentStatus in ['Pending', 'Granted', 'Revoked'] &&
+        data.detailLevel in ['TotalsOnly', 'FullTransactions'] &&
+        isValidSha256(data.inviteTokenHash) &&
+        data.parentResponse in ['Waiting', 'Accepted', 'Declined'] &&
+        (!('consentedAt' in data) || (data.consentedAt is string && data.consentedAt.size() <= 40)) &&
+        (!('revokedAt' in data) || (data.revokedAt is string && data.revokedAt.size() <= 40)) &&
+        (!('acceptedAt' in data) || (data.acceptedAt is string && data.acceptedAt.size() <= 40)) &&
+        (!('declinedAt' in data) || (data.declinedAt is string && data.declinedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklySummary(data) {
+      return data.keys().hasAll(['studentId', 'periodId', 'weekStart', 'totalSpentCentavos', 'unexpectedTotalCentavos', 'detailLevel', 'deliveryStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'periodId', 'weekStart', 'totalSpentCentavos', 'unexpectedTotalCentavos', 'detailLevel', 'deliveryStatus', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        isValidId(data.periodId) &&
+        isValidDateStr(data.weekStart) &&
+        data.totalSpentCentavos is int && data.totalSpentCentavos >= 0 && data.totalSpentCentavos <= 200000000 &&
+        data.unexpectedTotalCentavos is int && data.unexpectedTotalCentavos >= 0 && data.unexpectedTotalCentavos <= 200000000 &&
+        data.detailLevel in ['TotalsOnly', 'FullTransactions'] &&
+        data.deliveryStatus in ['Queued', 'Sent', 'Failed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSmsOutbox(data) {
+      return data.keys().hasAll(['studentId', 'recipientMobile', 'type', 'message', 'deliveryStatus', 'createdAt']) &&
+        data.keys().hasOnly(['studentId', 'recipientMobile', 'type', 'message', 'deliveryStatus', 'createdAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.recipientMobile is string && data.recipientMobile.size() >= 10 && data.recipientMobile.size() <= 20 &&
+        data.type in ['LowBalance', 'WeekendReminder'] &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 320 &&
+        data.deliveryStatus in ['Logged', 'Sent', 'Failed'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidParentInviteView(data) {
+      return data.keys().hasAll(['studentId', 'linkId', 'studentFirstName', 'parentName', 'relationship', 'consentStatus', 'detailLevel', 'parentResponse', 'weekStart', 'periodLabel', 'totalSpentCentavos', 'unexpectedTotalCentavos', 'remainingCentavos', 'daysLeft', 'periodStatus', 'transactions', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'linkId', 'studentFirstName', 'parentName', 'relationship', 'consentStatus', 'detailLevel', 'parentResponse', 'weekStart', 'periodLabel', 'totalSpentCentavos', 'unexpectedTotalCentavos', 'remainingCentavos', 'daysLeft', 'periodStatus', 'transactions', 'respondedAt', 'createdAt', 'updatedAt']) &&
+        isValidId(data.studentId) &&
+        isValidId(data.linkId) &&
+        data.studentFirstName is string && data.studentFirstName.size() >= 1 && data.studentFirstName.size() <= 60 &&
+        data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 100 &&
+        data.relationship is string && data.relationship.size() >= 1 && data.relationship.size() <= 40 &&
+        data.consentStatus in ['Pending', 'Granted', 'Revoked'] &&
+        data.detailLevel in ['TotalsOnly', 'FullTransactions'] &&
+        data.parentResponse in ['Waiting', 'Accepted', 'Declined'] &&
+        data.weekStart is string && data.weekStart.size() <= 10 &&
+        data.periodLabel is string && data.periodLabel.size() <= 80 &&
+        data.totalSpentCentavos is int && data.totalSpentCentavos >= 0 &&
+        data.unexpectedTotalCentavos is int && data.unexpectedTotalCentavos >= 0 &&
+        data.remainingCentavos is int && data.remainingCentavos >= 0 &&
+        data.daysLeft is int && data.daysLeft >= 0 &&
+        data.periodStatus in ['Active', 'LowBalance', 'Depleted', 'Closed'] &&
+        data.transactions is list && data.transactions.size() <= 100 &&
+        (data.transactions.size() == 0 || data.transactions[0] is map) &&
+        (!('respondedAt' in data) || (data.respondedAt is string && data.respondedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPilotMetric(data) {
+      return data.keys().hasAll(['studentId', 'loggedDates', 'weekdayLogsCount', 'weekendLogsCount', 'activeWeekKeys', 'hasNudgeSet', 'consentStatus', 'detailLevel', 'parentAccepted', 'twoWeekSummaryReceived', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'loggedDates', 'weekdayLogsCount', 'weekendLogsCount', 'activeWeekKeys', 'hasNudgeSet', 'consentStatus', 'detailLevel', 'parentAccepted', 'twoWeekSummaryReceived', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.loggedDates is list && data.loggedDates.size() <= 60 &&
+        (data.loggedDates.size() == 0 || data.loggedDates[0] is string) &&
+        data.weekdayLogsCount is int && data.weekdayLogsCount >= 0 &&
+        data.weekendLogsCount is int && data.weekendLogsCount >= 0 &&
+        data.activeWeekKeys is list && data.activeWeekKeys.size() <= 20 &&
+        (data.activeWeekKeys.size() == 0 || data.activeWeekKeys[0] is string) &&
+        data.hasNudgeSet is bool &&
+        data.consentStatus in ['None', 'Pending', 'Granted', 'Revoked'] &&
+        data.detailLevel in ['TotalsOnly', 'FullTransactions'] &&
+        data.parentAccepted is bool &&
+        data.twoWeekSummaryReceived is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuthenticator(data) {
+      return data.keys().hasAll(['studentId', 'secretBase32', 'enabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['studentId', 'secretBase32', 'enabled', 'verifiedAt', 'createdAt', 'updatedAt']) &&
+        data.studentId is string && data.studentId == request.auth.uid && data.studentId.size() <= 128 &&
+        data.secretBase32 is string && data.secretBase32.size() >= 16 && data.secretBase32.size() <= 64 &&
+        data.secretBase32.matches('^[A-Z2-7]+=*$') &&
+        data.enabled is bool &&
+        (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /students/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidStudent(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid) && isValidStudent(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobileNumber', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /nudgeSettings/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidNudgeSetting(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid) && isValidNudgeSetting(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['thresholdDays', 'smsEnabled', 'weekendReminderEnabled', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /allowancePeriods/{periodId} {
+      allow get: if isValidId(periodId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(periodId) && isSignedIn() && isValidAllowancePeriod(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(periodId) && isSignedIn() && isValidAllowancePeriod(incoming()) &&
+        existing().studentId == request.auth.uid &&
+        existing().status != 'Closed' &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'startingAmountCentavos', 'nextPadalaDate', 'status',
+          'totalSpentCentavos', 'remainingCentavos', 'daysCovered',
+          'lowBalanceNudgeSentAt', 'closedAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(expenseId) && isSignedIn() && isValidExpense(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/allowancePeriods/$(incoming().periodId)) &&
+        get(/databases/$(database)/documents/allowancePeriods/$(incoming().periodId)).data.studentId == request.auth.uid &&
+        get(/databases/$(database)/documents/allowancePeriods/$(incoming().periodId)).data.status != 'Closed';
+      allow update: if isValidId(expenseId) && isSignedIn() && isValidExpense(incoming()) &&
+        existing().studentId == request.auth.uid &&
+        incoming().studentId == existing().studentId &&
+        incoming().periodId == existing().periodId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        get(/databases/$(database)/documents/allowancePeriods/$(existing().periodId)).data.status != 'Closed' &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['amountCentavos', 'category', 'note', 'isBiglaangGastos', 'expenseDate', 'updatedAt']);
+      allow delete: if isValidId(expenseId) && isSignedIn() &&
+        existing().studentId == request.auth.uid &&
+        get(/databases/$(database)/documents/allowancePeriods/$(existing().periodId)).data.status != 'Closed';
+    }
+
+    match /parentGuardians/{parentId} {
+      allow get: if isValidId(parentId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(parentId) && isSignedIn() && isValidParentGuardian(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(parentId) && isSignedIn() && isValidParentGuardian(incoming()) &&
+        existing().studentId == request.auth.uid &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'relationship', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /parentLinks/{linkId} {
+      allow get: if isValidId(linkId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(linkId) && isSignedIn() && isValidParentLink(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/parentGuardians/$(incoming().parentId)) &&
+        get(/databases/$(database)/documents/parentGuardians/$(incoming().parentId)).data.studentId == request.auth.uid;
+      allow update: if isValidId(linkId) && isSignedIn() && isValidParentLink(incoming()) &&
+        existing().studentId == request.auth.uid &&
+        incoming().studentId == existing().studentId &&
+        incoming().parentId == existing().parentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'consentStatus', 'detailLevel', 'inviteTokenHash', 'parentResponse',
+          'consentedAt', 'revokedAt', 'acceptedAt', 'declinedAt', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /weeklySummaries/{summaryId} {
+      allow get: if isValidId(summaryId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(summaryId) && isSignedIn() && isValidWeeklySummary(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(summaryId) && isSignedIn() && isValidWeeklySummary(incoming()) &&
+        existing().studentId == request.auth.uid &&
+        incoming().studentId == existing().studentId &&
+        incoming().periodId == existing().periodId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'totalSpentCentavos', 'unexpectedTotalCentavos', 'detailLevel', 'deliveryStatus', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /smsOutbox/{msgId} {
+      allow get: if isValidId(msgId) && isSignedIn() && existing().studentId == request.auth.uid;
+      allow list: if isSignedIn() && existing().studentId == request.auth.uid;
+      allow create: if isValidId(msgId) && isSignedIn() && isValidSmsOutbox(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /parentInvites/{tokenHash} {
+      allow get: if isValidSha256(tokenHash) && (
+        (isSignedIn() && existing().studentId == request.auth.uid) ||
+        existing().consentStatus != 'Revoked'
+      );
+      allow list: if false;
+      allow create: if isValidSha256(tokenHash) && isSignedIn() && isValidParentInviteView(incoming()) &&
+        incoming().studentId == request.auth.uid &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidSha256(tokenHash) && isValidParentInviteView(incoming()) && (
+        (isSignedIn() && existing().studentId == request.auth.uid &&
+          incoming().studentId == existing().studentId &&
+          incoming().linkId == existing().linkId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'studentFirstName', 'parentName', 'relationship', 'consentStatus', 'detailLevel',
+            'parentResponse', 'weekStart', 'periodLabel', 'totalSpentCentavos',
+            'unexpectedTotalCentavos', 'remainingCentavos', 'daysLeft', 'periodStatus',
+            'transactions', 'respondedAt', 'updatedAt'
+          ])
+        ) ||
+        (existing().consentStatus in ['Pending', 'Granted'] &&
+          existing().parentResponse == 'Waiting' &&
+          incoming().parentResponse in ['Accepted', 'Declined'] &&
+          incoming().updatedAt == existing().updatedAt &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['parentResponse', 'respondedAt'])
+        )
+      );
+      allow delete: if isValidSha256(tokenHash) && isSignedIn() && existing().studentId == request.auth.uid;
+    }
+
+    match /pilotMetrics/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isOwner(uid) && isValidPilotMetric(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid) && isValidPilotMetric(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'loggedDates', 'weekdayLogsCount', 'weekendLogsCount', 'activeWeekKeys',
+          'hasNudgeSet', 'consentStatus', 'detailLevel', 'parentAccepted',
+          'twoWeekSummaryReceived', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /authenticators/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list: if false;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidAuthenticator(incoming()) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid) && isValidAuthenticator(incoming()) &&
+        incoming().studentId == existing().studentId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['secretBase32', 'enabled', 'verifiedAt', 'updatedAt']);
+      allow delete: if isValidId(uid) && isOwner(uid);
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isOwner(uid);
+      allow list, write: if false;
+    }
+  }
+}
